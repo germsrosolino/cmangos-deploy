@@ -12,21 +12,12 @@ ARG CMANGOS_FAIL_ON_PATCH_ERROR=0
 FROM ubuntu:26.04 AS build
 
 ARG DEBIAN_FRONTEND
-ARG CMANGOS_EXPANSION
-ARG CMANGOS_CORE_REPOSITORY_URL
-ARG CMANGOS_CORE_REVISION
-ARG CMANGOS_PLAYERBOTS_REPOSITORY_URL
-ARG CMANGOS_PLAYERBOTS_REVISION
-ARG CMANGOS_FAIL_ON_PATCH_ERROR
-ARG CMANGOS_BUILD_JOBS=4
-
-COPY ./docker/patches /build/patches
-
 RUN \
   apt update && \
   apt install -y --no-install-recommends \
     build-essential \
     ca-certificates \
+    ccache \
     cmake \
     git \
     libboost-all-dev \
@@ -34,7 +25,20 @@ RUN \
     libcurl4-openssl-dev \
     libicu-dev \
     libmysqlclient-dev \
-    libssl-dev && \
+    libssl-dev \
+    rsync
+
+ARG CMANGOS_EXPANSION
+ARG CMANGOS_CORE_REPOSITORY_URL
+ARG CMANGOS_CORE_REVISION
+ARG CMANGOS_PLAYERBOTS_REPOSITORY_URL
+ARG CMANGOS_PLAYERBOTS_REVISION
+ARG CMANGOS_FAIL_ON_PATCH_ERROR
+
+# Keep dependency installation cached when only source revisions or patches change.
+COPY ./docker/patches /build/patches
+
+RUN \
   git clone "$CMANGOS_CORE_REPOSITORY_URL" /build/core && \
   git clone "$CMANGOS_PLAYERBOTS_REPOSITORY_URL" /build/playerbots && \
   cd /build/core && \
@@ -72,15 +76,37 @@ RUN \
   done && \
   if [ "$patch_count" -eq 0 ]; then \
     echo "Found no patches to apply."; \
+  fi
+
+ARG CMANGOS_BUILD_JOBS=4
+ARG TARGETARCH
+ARG TARGETVARIANT
+ARG CMANGOS_BUILD_CACHE_EPOCH=1
+
+# Synchronize freshly checked-out, patched source into a persistent workspace.
+# Do not preserve source mtimes from the fresh clone; unchanged content keeps its
+# existing mtime, while changed files get a new mtime for CMake's dependencies.
+RUN --mount=type=cache,id=cmangos-objects-ubuntu2604-${CMANGOS_EXPANSION}-${TARGETARCH}${TARGETVARIANT}-${CMANGOS_BUILD_CACHE_EPOCH},target=/build/work,sharing=locked \
+  --mount=type=cache,id=cmangos-ccache-ubuntu2604-${TARGETARCH}${TARGETVARIANT}-${CMANGOS_BUILD_CACHE_EPOCH},target=/var/cache/ccache,sharing=locked \
+  mkdir -p /build/work/core && \
+  rsync -rlpc --delete /build/core/ /build/work/core/ && \
+  # Discard CMake objects if the installed toolchain or libraries change.
+  dpkg-query -W > /tmp/cmangos-packages && \
+  sha256sum /tmp/cmangos-packages | cut -d ' ' -f 1 > /tmp/cmangos-toolchain && \
+  if ! cmp -s /tmp/cmangos-toolchain /build/work/toolchain; then \
+    rm -rf /build/work/objects; \
+    cp /tmp/cmangos-toolchain /build/work/toolchain; \
   fi && \
+  export CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERCHECK=content && \
+  ccache -z && \
   mkdir -p \
     /opt/cmangos/config \
     /opt/cmangos/storage/logs && \
-  mkdir /build/core/build && \
-  cd /build/core/build && \
   cmake \
-    -B . \
-    -S .. \
+    -B /build/work/objects \
+    -S /build/work/core \
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+    -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
     -DCMAKE_INSTALL_PREFIX=/opt/cmangos \
     -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
     -DBUILD_AHBOT=ON \
@@ -88,12 +114,13 @@ RUN \
     -DBUILD_PLAYERBOTS=ON \
     # Without this, `FetchContent` checks out the `master` branch of the
     # Playerbot module, which drops the pin and the patches.
-    -DFETCHCONTENT_SOURCE_DIR_PLAYERBOTS=/build/core/src/modules/PlayerBots && \
-  cmake --build . -j"$CMANGOS_BUILD_JOBS" && \
-  cmake --install . && \
+    -DFETCHCONTENT_SOURCE_DIR_PLAYERBOTS=/build/work/core/src/modules/PlayerBots && \
+  cmake --build /build/work/objects -j"$CMANGOS_BUILD_JOBS" && \
+  ccache -s && \
+  cmake --install /build/work/objects && \
   # Upstream installs the per-map settings that `MoveMapGen.sh` passes to
   # `MoveMapGen` only for MSVC builds.
-  cp ../contrib/extractor_scripts/config.json /opt/cmangos/bin/tools/
+  cp /build/work/core/contrib/extractor_scripts/config.json /opt/cmangos/bin/tools/
 
 FROM ubuntu:26.04
 
