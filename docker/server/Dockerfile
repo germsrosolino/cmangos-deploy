@@ -97,7 +97,10 @@ RUN --mount=type=cache,id=cmangos-objects-ubuntu2604-${CMANGOS_EXPANSION}-${TARG
     rm -rf /build/work/objects; \
     cp /tmp/cmangos-toolchain /build/work/toolchain; \
   fi && \
-  export CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERCHECK=content && \
+  # CMake's PCH uses -include; ccache requires these two sloppiness settings for PCH support.
+  # Keep dependency timestamp checks enabled; CMake's persistent object cache remains the primary cache.
+  export CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERCHECK=content \
+    CCACHE_SLOPPINESS=pch_defines,time_macros && \
   ccache -z && \
   mkdir -p \
     /opt/cmangos/config \
@@ -116,7 +119,7 @@ RUN --mount=type=cache,id=cmangos-objects-ubuntu2604-${CMANGOS_EXPANSION}-${TARG
     # Playerbot module, which drops the pin and the patches.
     -DFETCHCONTENT_SOURCE_DIR_PLAYERBOTS=/build/work/core/src/modules/PlayerBots && \
   cmake --build /build/work/objects -j"$CMANGOS_BUILD_JOBS" && \
-  ccache -s && \
+  ccache -sv && \
   cmake --install /build/work/objects && \
   # Upstream installs the per-map settings that `MoveMapGen.sh` passes to
   # `MoveMapGen` only for MSVC builds.
