@@ -5,3 +5,7 @@
 !/storage/**/
 !**/*.example
 !/**/.gitkeep
+
+# Local machine files
+.DS_Store
+/scripts/backup.sh

@@ -18,6 +18,7 @@ ARG CMANGOS_CORE_REVISION
 ARG CMANGOS_PLAYERBOTS_REPOSITORY_URL
 ARG CMANGOS_PLAYERBOTS_REVISION
 ARG CMANGOS_FAIL_ON_PATCH_ERROR
+ARG CMANGOS_BUILD_JOBS=4
 
 COPY ./docker/patches /build/patches
 
@@ -88,7 +89,7 @@ RUN \
     # Without this, `FetchContent` checks out the `master` branch of the
     # Playerbot module, which drops the pin and the patches.
     -DFETCHCONTENT_SOURCE_DIR_PLAYERBOTS=/build/core/src/modules/PlayerBots && \
-  cmake --build . -j"$(nproc)" && \
+  cmake --build . -j"$CMANGOS_BUILD_JOBS" && \
   cmake --install . && \
   # Upstream installs the per-map settings that `MoveMapGen.sh` passes to
   # `MoveMapGen` only for MSVC builds.
