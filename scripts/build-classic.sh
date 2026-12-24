@@ -4,7 +4,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-CORE_REVISION="${CORE_REVISION:-6b68f3258ab9fc725e0a5bc40f1eb509df291d57}"
+CORE_REVISION="${CORE_REVISION:-5e1b09d5114dbace7fdbe31dfe25e6dcfbe9d626}"
 PLAYERBOTS_REVISION="${PLAYERBOTS_REVISION:-01291a74506bf97cb766b5087d6a393f46997d3f}"
 
 docker build \
